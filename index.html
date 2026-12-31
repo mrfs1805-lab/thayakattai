@@ -138,7 +138,8 @@ body>*{flex:none}
   firebase.initializeApp({apiKey:"AIzaSyAbYvdkpMaQK6H9ivOJp3h7e_rRGk67fXk",authDomain:"thayakattai.firebaseapp.com",databaseURL:"https://thayakattai-default-rtdb.asia-southeast1.firebasedatabase.app",projectId:"thayakattai",appId:"1:309105858278:web:ccd7ce981a269d9a24cd27"});
   const db=firebase.database(),ref=p=>db.ref(p);
   let signing=null;
-  const signIn=()=>signing||(signing=firebase.auth().signInAnonymously().then(r=>r.user.uid).catch(e=>{signing=null;throw e}));
+  // use the logged-in account if there is one, otherwise a guest
+  const signIn=()=>new Promise(r=>{const off=firebase.auth().onAuthStateChanged(u=>{setTimeout(()=>off());r(u)})}).then(u=>u?u.uid:(signing||(signing=firebase.auth().signInAnonymously().then(r=>r.user.uid).finally(()=>{signing=null}))));
   class Events{
     constructor(){this.h={};this.subs=[]}
     on(n,f){(this.h[n]||(this.h[n]=[])).push(f)}
@@ -578,7 +579,7 @@ $('host').onclick=()=>{
   });
 };
 $('join').onclick=()=>{
-  const code=(prompt('Room number (4 digits)')||'').trim();if(!code)return;
+  const code=(window.tkRoom||prompt('Room number (4 digits)')||'').trim();window.tkRoom=null;if(!code)return;
   net('Joining…');hosting=false;
   open(null,()=>{const c=peer.connect(PRE+code,{reliable:true});conns=[c];listen(c);c.on('open',()=>net('Joined. Waiting for the others…'))});
 };
@@ -909,7 +910,9 @@ function piece(sh,c,x,y,r,ok){
 <main id="h-eq" hidden><h1>Equipment</h1>
 <div class="tabs"><button data-t="0">விளையாடு களம்</button><button data-t="1">காய்கள்</button><button data-t="2">தாயக்கட்டை</button></div>
 <div class="h-pane"></div><div class="h-pane"></div><div class="h-pane"></div></main>
+<main id="h-fr" hidden></main>
 <nav><button id="n-home"><svg viewBox="0 0 32 32" fill="#ffd35c"><path d="M16 3 2 15h4v14h8v-9h4v9h8V15h4z"/></svg>Home</button>
+<button id="n-fr"><svg viewBox="0 0 32 32" fill="#ffb02e"><circle cx="12" cy="10" r="6"/><path d="M2 28c0-7 4-10 10-10s10 3 10 10z"/><circle cx="23" cy="12" r="4.5" fill="#e8722c"/><path d="M22 19c5 0 9 2 9 8h-7c0-3-1-6-2-8z" fill="#e8722c"/></svg>Friends<span id="n-fr-n"></span></button>
 <button id="n-eq"><svg viewBox="0 0 32 32"><g transform="rotate(35 10 16)"><rect x="6" y="3" width="8" height="26" rx="2" fill="#e8c88f" stroke="#5a3418"/><path d="M7 9h6M7 16h6M7 23h6" stroke="#5a3418" stroke-width="2"/></g><g fill="#e63b3b" stroke="#fff"><path d="M18 29q1-9 4-12h4q3 3 4 12z"/><circle cx="24" cy="13" r="5"/></g></svg>Equipment</button></nav>
 <div id="h-sheet" hidden><div><h3></h3><p></p><div></div></div></div>
 </div>
@@ -922,7 +925,7 @@ function piece(sh,c,x,y,r,ok){
   [[board],[$('shapes')],[$('sticks')]].forEach((g,i)=>g.forEach(x=>panes[i].append(x.previousElementSibling,x)));
   const tab=n=>{panes.forEach((p,i)=>p.hidden=i!==n);eq.querySelectorAll('.tabs button').forEach((b,i)=>b.setAttribute('aria-pressed',i===n))};
   eq.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>tab(+b.dataset.t));tab(0);
-  const page=e=>{main.hidden=e;eq.hidden=!e;$('n-home').setAttribute('aria-pressed',!e);$('n-eq').setAttribute('aria-pressed',e)};
+  const page=e=>{if($('h-fr')){$('h-fr').hidden=true;$('n-fr').setAttribute('aria-pressed',false)}main.hidden=e;eq.hidden=!e;$('n-home').setAttribute('aria-pressed',!e);$('n-eq').setAttribute('aria-pressed',e)};
   $('n-home').onclick=()=>page(false);$('n-eq').onclick=()=>page(true);page(false);
   const play=()=>{started=true;window.atHome=false;H.hidden=true;sheet.hidden=true;$('menu').open=false};
   const show=()=>{window.atHome=true;H.hidden=false;sheet.hidden=true;$('h-resume').hidden=!started;$('menu').open=false;page(false)};
@@ -1000,6 +1003,7 @@ function piece(sh,c,x,y,r,ok){
     tick();
     seek=setInterval(()=>{if(--left>0)return tick();clearInterval(seek);if(peer)peer.destroy();peer=null;conns=[];hosting=false;playBot()},1000);
   }
+  window.tkChallenge=challenge;window.tkJoin=c=>{window.tkRoom=c;stop();$('join').click();if($('net').textContent)waiting([])};
   const modes={
     two:()=>match(),
     four:()=>ask('4 பேர்','',[['தனித்தனியாக',()=>local(4,false,false)],['2 × 2 ஜோடியாக',()=>local(4,true,false)],close]),
@@ -1125,6 +1129,131 @@ function piece(sh,c,x,y,r,ok){
     async use(a){adapter=a;const d=await a.read();if(d)data={...fresh(),...d};save()}
   };
   save();
+})();
+</script>
+<style>
+#h-fr h1{text-align:center}
+#h-fr input,#h-fr button,#fr-inv button{font:inherit;font-size:1rem;border:0;border-radius:10px;padding:12px;margin:4px 0}
+#h-fr input{width:100%;box-sizing:border-box}
+#h-fr button,#fr-inv button{background:#f4601c;color:#fff;font-weight:700}
+#h-fr .row2{display:flex;gap:10px;align-items:center;background:#a35428;border-radius:12px;padding:8px 10px;margin:8px 0}
+#h-fr .row2 i{width:40px;height:40px;border-radius:8px;background:#2e110e;display:grid;place-items:center;font-style:normal;font-weight:700}
+#h-fr .row2>span:first-of-type{flex:1;overflow:hidden;text-overflow:ellipsis}
+#fr-inv[hidden]{display:none}
+#fr-inv{position:fixed;left:8px;right:8px;top:8px;z-index:70;background:#fff5e6;color:#3a1a14;padding:12px;border-radius:14px;box-shadow:0 4px 20px #0008}
+</style>
+<div id="fr-inv" hidden></div>
+<script>
+(()=>{
+  if(!window.firebase||!firebase.database)return;
+  const db=firebase.database(),ref=p=>db.ref(p),auth=firebase.auth(),DOMAIN='@thayakattai.app';
+  const box=$('h-fr'),inv=$('fr-inv');const sent=new Set();let pick=null,suggest=[],uid=null,name='',friends={},requests={},offs=[];
+  const el=(tag,text,fn)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(fn)e.onclick=()=>Promise.resolve(fn()).catch(err=>{console.error(err);alert('செய்ய முடியவில்லை. இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள்.')});return e};
+  const line=(label,...buttons)=>{const d=el('div');d.className='row2';d.append(el('i',label[0].toUpperCase()),el('span',label));const s=el('span');s.append(...buttons);d.append(s);return d};
+  const watch=(p,fn)=>{const r=ref(p),h=s=>fn(s.val()||{});r.on('value',h);offs.push(()=>r.off('value',h))};
+
+  function render(){
+    box.textContent='';box.append(el('h1','Friends'));
+    if(pick)return chooseName();
+    if(!uid)return login();
+    box.append(el('h2','👤 '+name));
+    const q=el('input'),found=el('div');q.placeholder='பயனர் பெயரைத் தேடு';
+    box.append(q,el('button','🔍 தேடு',async()=>{
+      const t=q.value.trim().toLowerCase();found.textContent='';if(t.length<2)return found.append(el('p','குறைந்தது 2 எழுத்துகள்'));
+      const s=(await ref('names').orderByKey().startAt(t).endAt(t+'\uf8ff').limitToFirst(10).once('value')).val()||{};
+      const list=Object.entries(s).filter(([,id])=>id!==uid);
+      if(!list.length)found.append(el('p','யாரும் கிடைக்கவில்லை'));
+      list.forEach(([n,id])=>found.append(person(n,id)));
+    }),found);
+    const others=suggest.filter(([,id])=>id!==uid&&!friends[id]&&!requests[id]);
+    if(others.length)box.append(el('h3','Suggested Friends'),...others.map(([n,id])=>person(n,id)));
+    const req=Object.entries(requests);if(req.length)box.append(el('h3','நண்பர் கோரிக்கைகள்'));
+    req.forEach(([id,n])=>box.append(line(n,
+      el('button','ஏற்க',()=>ref().update({[`friends/${uid}/${id}`]:n,[`friends/${id}/${uid}`]:name,[`requests/${uid}/${id}`]:null})),
+      el('button','வேண்டாம்',()=>ref(`requests/${uid}/${id}`).remove()))));
+    box.append(el('h3','என் நண்பர்கள்'));
+    const all=Object.entries(friends);if(!all.length)box.append(el('p','இன்னும் நண்பர்கள் இல்லை'));
+    all.forEach(([id,n])=>box.append(line(n,
+      el('button','Challenge',()=>challengeFriend(id)),
+      el('button','✕',()=>{if(confirm(n+' – நண்பர் பட்டியலில் இருந்து நீக்கவா?'))return ref().update({[`friends/${uid}/${id}`]:null,[`friends/${id}/${uid}`]:null})}))));
+    box.append(el('button','வெளியேறு',()=>auth.signOut()));
+  }
+
+  const person=(n,id)=>line(n,friends[id]?el('button','Challenge',()=>challengeFriend(id)):sent.has(id)?el('span','அனுப்பப்பட்டது'):el('button','Add Friend',async()=>{await ref(`requests/${id}/${uid}`).set(name);sent.add(id);alert('கோரிக்கை அனுப்பப்பட்டது');render()}));
+
+  function chooseName(){
+    const u=el('input');u.placeholder='பயனர் பெயர் (a-z, 0-9, _)';u.autocapitalize='none';
+    box.append(el('p','விளையாட்டில் உங்களுக்கு ஒரு பெயரைத் தேர்வு செய்யுங்கள்'),u,el('button','சேமி',async()=>{
+      const n=u.value.trim().toLowerCase(),user=pick;
+      if(!/^[a-z0-9_]{3,16}$/.test(n))return alert('3–16 ஆங்கில எழுத்து/எண்');
+      if((await ref('names/'+n).once('value')).exists())return alert('இந்தப் பெயர் ஏற்கெனவே உள்ளது');
+      await ref('names/'+n).set(user.uid);await ref(`users/${user.uid}/name`).set(n);pick=null;enter(user.uid,n);
+    }),el('button','வெளியேறு',()=>auth.signOut()));
+  }
+  async function google(){
+    if(me!==null)return alert('ஆட்டம் முடிந்த பிறகு நுழையுங்கள்.');
+    try{await auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())}
+    catch(e){alert('Google மூலம் நுழைய முடியவில்லை ('+e.code+')')}
+  }
+
+  function login(){
+    const u=el('input'),p=el('input');u.placeholder='பயனர் பெயர் (a-z, 0-9, _)';u.autocapitalize='none';p.type='password';p.placeholder='கடவுச்சொல் (6+)';
+    const go=async create=>{
+      const n=u.value.trim().toLowerCase();
+      if(!/^[a-z0-9_]{3,16}$/.test(n)||p.value.length<6)return alert('பெயர்: 3–16 ஆங்கில எழுத்து/எண். கடவுச்சொல்: 6 அல்லது அதிகம்.');
+      if(window.me!=null||(typeof me!=='undefined'&&me!==null))return alert('ஆட்டம் முடிந்த பிறகு நுழையுங்கள்.');
+      try{await auth[create?'createUserWithEmailAndPassword':'signInWithEmailAndPassword'](n+DOMAIN,p.value)}
+      catch(e){alert(e.code==='auth/email-already-in-use'?'இந்தப் பெயர் ஏற்கெனவே உள்ளது':e.code==='auth/operation-not-allowed'?'Firebase-இல் Email/Password இயக்கப்படவில்லை':e.code==='auth/network-request-failed'?'இணைய இணைப்பு இல்லை':'பெயர் அல்லது கடவுச்சொல் தவறு')}
+    };
+    box.append(el('button','G  Google மூலம் நுழை',google),el('h2','அல்லது பெயர் மூலம்'),u,p,el('button','நுழை',()=>go(false)),el('button','புதிய கணக்கு',()=>go(true)),el('p','கடவுச்சொல்லைக் குறித்து வையுங்கள். மறந்தால் மீட்க முடியாது.'));
+  }
+
+  function challengeFriend(id){
+    if(me!==null)return alert('ஏற்கெனவே ஒரு ஆன்லைன் ஆட்டம் நடக்கிறது.');
+    box.hidden=true;window.tkChallenge(2,false);
+    let tries=0;const t=setInterval(()=>{
+      const code=($('net').textContent.match(/Room number: (\d{4})/)||[])[1];
+      if(code){clearInterval(t);const r=ref(`invites/${id}/${uid}`);r.onDisconnect().remove();r.set({code,name,at:firebase.database.ServerValue.TIMESTAMP}).catch(()=>alert('அழைப்பு அனுப்ப முடியவில்லை'))}
+      else if(++tries>40)clearInterval(t);
+    },500);
+  }
+
+  function invites(all){
+    inv.hidden=true;
+    const [from,v]=Object.entries(all).filter(([,v])=>Date.now()-v.at<3e5).pop()||[];
+    if(!from||me!==null)return;
+    const done=()=>ref(`invites/${uid}/${from}`).remove();
+    inv.textContent='';inv.hidden=false;
+    inv.append(el('div','⚔️ '+v.name+' உங்களைச் சவாலுக்கு அழைக்கிறார்'),
+      el('button','விளையாடு',()=>{inv.hidden=true;box.hidden=true;done();window.tkJoin(v.code)}),el('button','வேண்டாம்',done));
+  }
+
+  function enter(id,n){
+    uid=id;name=n;myName=n;
+    ref('names').orderByKey().limitToFirst(10).once('value').then(x=>{suggest=Object.entries(x.val()||{});if(!box.hidden)render()}).catch(e=>console.error(e));
+    watch('friends/'+uid,v=>{friends=v;if(!box.hidden)render()});
+    watch('requests/'+uid,v=>{requests=v;const c=Object.keys(v).length;$('n-fr-n').textContent=c?' ('+c+')':'';if(!box.hidden)render()});
+    watch('invites/'+uid,invites);
+    if(!box.hidden)render();
+  }
+  auth.onAuthStateChanged(async user=>{
+    offs.splice(0).forEach(f=>f());friends={};requests={};suggest=[];sent.clear();uid=null;pick=null;inv.hidden=true;$('n-fr-n').textContent='';
+    try{
+      if(user&&user.email&&user.email.endsWith(DOMAIN)){
+        const n=user.email.split('@')[0],mine=ref('names/'+n),owner=(await mine.once('value')).val();
+        if(owner&&owner!==user.uid){alert('இந்தப் பெயர் ஏற்கெனவே உள்ளது');return user.delete()}
+        if(!owner)await mine.set(user.uid);
+        return enter(user.uid,n);
+      }
+      if(user&&!user.isAnonymous){
+        const n=(await ref(`users/${user.uid}/name`).once('value')).val();
+        if(n)return enter(user.uid,n);
+        pick=user;
+      }
+    }catch(e){console.error(e)}
+    if(!box.hidden)render();
+  });
+  $('n-fr').onclick=()=>{$('h-main').hidden=true;$('h-eq').hidden=true;box.hidden=false;['n-home','n-eq','n-fr'].forEach(i=>$(i).setAttribute('aria-pressed',i==='n-fr'));render()};
 })();
 </script>
 </body>
