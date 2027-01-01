@@ -442,7 +442,8 @@ function turn(r){
   const s=act(),n=r[0]+r[1],pair=r[0]===r[1]&&r[0]>=2;
   if(!G.in[s]){
     if(n===1){G.in[s]=1;G.pos[s][0]=0;btn.disabled=false;say('Thayam! Piece 1 entered. Roll again.');return render()}
-    if(pair||n===5){btn.disabled=false;say(n+' rolled. Roll again.');return render()}
+    if(pair||n===5){G.q.push({n,b:true});btn.disabled=false;say(n+' rolled. Roll again.');return render()}
+    G.q=[];
     if(--G.tries>0){btn.disabled=false;say('No thayam. Tries left: '+G.tries+'');return render()}
     return next('No thayam this turn.');
   }
@@ -478,7 +479,7 @@ function move(i,remote,k=G.sel){
   if(q===44)msg='Piece '+(i+1)+' is home!';
   G.q.splice(k,1);G.sel=0;
   if(p>=0)walk(s,i,p,q,hit,q-p>v.n);
-  if(home(s)&&(!G.pairs||home(mate(s)))){G.over=true;G.win=s;G.moving=false;G.q=[];btn.disabled=true;say(NAME[s]+' wins!');return render()}
+  if(home(s)&&(!G.pairs||home(mate(s)))){G.over=true;G.win=s;G.moving=false;G.q=[];btn.disabled=true;say('Game over.');return render()}
   if(G.pairs&&home(s)&&s===cur()){G.rest[s]=4;msg='All four home! Waiting four rounds.'}
   settle(msg);
 }
@@ -619,7 +620,7 @@ function ui(){
   if(!done){win.hidden=true;win.dataset.shown='';return}
   if(win.dataset.shown)return;win.dataset.shown=1;win.hidden=false;win.style.borderColor=COL[G.win];
   if(!G.counted&&(me!==null||bot)){G.counted=true;window.tkResult&&tkResult(ally(G.win,mySeat))}
-  win.textContent=ally(G.win,mySeat)?'🏆 You win!':me===null&&!bot?'🏆 '+NAME[G.win]+' wins!':'You lost. Your opponent ('+NAME[G.win]+') wins.';
+  win.textContent=ally(G.win,mySeat)?'🏆 You win!':me===null&&!bot?'🏆 '+NAME[G.win]+' wins!':'You lost.';
 }
 window.uiReady=true;
 win.onclick=()=>{win.hidden=true};
@@ -874,8 +875,12 @@ function piece(sh,c,x,y,r,ok){
     for(let n=1;n<NAMES.length;n++){const c=atlas(await load(MATS[n-1]),n);atl[n]=c;tex[n]=texture(c);faces[n]=[0,2].map(f=>{const x=document.createElement('canvas');x.width=128;x.height=512;x.getContext('2d').drawImage(c,f*128,0,128,512,0,0,128,512);return x})}
     const use=n=>{pick=shown3=n;hands(n);gl.bindTexture(3553,tex[n]);draw();[...grid.children].forEach((b,k)=>{b.style.borderColor=k===n?'#ffb300':'transparent';b.setAttribute('aria-pressed',k===n)})};
     NAMES.forEach((name,n)=>{
-      const b=document.createElement('button'),c=document.createElement('canvas');c.width=c.height=192;const g=c.getContext('2d',{willReadFrequently:true});
-      gl.bindTexture(3553,tex[n]);[[74,70,0],[119,115,2]].forEach(([x,y,f])=>{draw([{w:46,cx:x,cy:y,x:0,z:0,a:-f*Math.PI/2}],192,192,1);g.save();g.shadowColor='rgba(40,25,8,.55)';g.shadowBlur=9;g.shadowOffsetX=-6;g.shadowOffsetY=10;g.drawImage(cv,0,0);g.restore()});
+      const b=document.createElement('button'),c=new Image;c.alt=name;
+      // drawn without the 3D view, as a plain picture, so that it cannot go blank
+      load(n?MATS[n-1]:D.T[0]).then(m=>{const x=document.createElement('canvas');x.width=x.height=192;const g=x.getContext('2d');
+        [[72,76],[122,116]].forEach(([cx,cy])=>{g.save();g.translate(cx,cy);g.rotate(.85);g.shadowColor='#0008';g.shadowBlur=9;g.shadowOffsetY=6;
+          g.beginPath();g.roundRect?g.roundRect(-23,-68,46,136,10):g.rect(-23,-68,46,136);g.fillStyle='#543';g.fill();g.shadowColor='#0000';g.clip();
+          g.drawImage(m,0,0,n?m.width/4:m.width,m.height,-23,-68,46,136);g.restore()});c.src=x.toDataURL()});
       b.type='button';b.title=name;b.setAttribute('aria-label',name);b.style.cssText='padding:0;margin:0;min-width:0;width:100%;aspect-ratio:1;border:3px solid transparent;border-radius:8px;background:#cdb896;line-height:0';
       c.style.width=c.style.height='100%';b.append(c);b.onclick=()=>{use(n);try{localStorage.setItem('tk-sticks',n)}catch(e){}if(me!==null)send({look:myLook(),seat:me})};grid.append(b);
     });
