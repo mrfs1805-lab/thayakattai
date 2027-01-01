@@ -557,7 +557,7 @@ function begin(seat,n){
   start(n);send({name:myName,seat});send({look:myLook(),seat});net('Connected! You are: '+NAME[seat]);
 }
 function listen(c){
-  c.on('data',d=>{if(d.ping||d.ticket||d.resume||d.back)return;if(hosting)send(d,c);if(d.look)return wear(d.seat,d.look);if(d.chat!=null)return bubble(d.seat,d.chat);if(d.name!=null)return setName(d.seat,d.name);queue=queue.then(async()=>{if(d.start){pairs=!!d.pairs;begin(d.seat,d.start)}else if(d.r)await roll(d.r);else if(d.pass)pass(true);else move(d.m,true,d.v)})});
+  c.on('data',d=>{if(d.ping||d.ticket||d.resume||d.back)return;if(hosting)send(d,c);if(d.look)return wear(d.seat,d.look);if(d.chat!=null)return !localStorage.getItem('tk-nochat')&&bubble(d.seat,d.chat);if(d.name!=null)return setName(d.seat,d.name);queue=queue.then(async()=>{if(d.start){pairs=!!d.pairs;begin(d.seat,d.start)}else if(d.r)await roll(d.r);else if(d.pass)pass(true);else move(d.m,true,d.v)})});
   c.on('close',()=>{if(me===null){conns=conns.filter(x=>x!==c);return}if(!hosting)net('Connection lost. Trying again…')});
 }
 function open(id,ready){
@@ -1217,10 +1217,11 @@ function piece(sh,c,x,y,r,ok){
   }
 
   window.tkResult=won=>{p.played++;if(won){p.won++;p.streak++;p.best=Math.max(p.best,p.streak)}else p.streak=0;save();window.TKStore&&TKStore.result(won)};
-  const card=el('button',null,()=>{box.hidden=false;render()});card.type='button';card.className='card';card.style.background='#341710';
-  const label=()=>{card.textContent='';const t=el('span',p.name);t.append(el('small','Profile · ID '+p.id));card.append(el('b',AV[p.av]),t)};
+  const card=el('button',null,()=>{box.hidden=false;render()});card.type='button';card.setAttribute('aria-label','Profile');
+  const label=()=>{card.textContent=AV[p.av];card.style.borderColor=FR[p.fr];const st=el('span',window.TKStore?TKStore.get().level:1);st.className='star';card.append(st)};
   label();new MutationObserver(()=>{if(box.hidden)label()}).observe(box,{attributes:true});
-  $('h-main').querySelector('h1').after(card);
+  const gear=el('button','⚙️',()=>window.tkSettings());gear.type='button';gear.setAttribute('aria-label','Settings');gear.style.cssText='background:#6e2f1c;border-radius:50%';
+  $('h-main').querySelector('h1').after(div('topbar',card,gear));
   if(!account())myName=p.name;
 })();
 </script>
@@ -1305,6 +1306,21 @@ function piece(sh,c,x,y,r,ok){
     if(renew||(saved&&here!==n))location.reload();
   }
   setInterval(sync,30000);document.addEventListener('visibilitychange',()=>document.hidden&&sync());
+  async function remove(){
+    const u=auth.currentUser;if(!u)return;if(me!==null)return alert('Finish the online game first.');
+    try{
+      if(u.providerData.some(p=>p.providerId==='google.com'))await u.reauthenticateWithPopup(new firebase.auth.GoogleAuthProvider());
+      const id=uid,n=name;offs.splice(0).forEach(f=>f());uid=null;
+      if(id){
+        for(const f in (await ref('friends/'+id).once('value')).val()||{})await ref().update({[`friends/${id}/${f}`]:null,[`friends/${f}/${id}`]:null});
+        for(const f in (await ref('requests/'+id).once('value')).val()||{})await ref(`requests/${id}/${f}`).remove();
+        await ref('users/'+id).remove();await ref('names/'+n).remove();
+      }
+      await u.delete().catch(e=>{if(e.code!=='auth/requires-recent-login')throw e;return auth.signOut()});
+      ['tk-player','tk-profile','tk-owner','tk-met','tk-chosen'].forEach(k=>localStorage.removeItem(k));location.reload();
+    }catch(e){console.error(e);alert('Could not delete the account ('+(e.code||e.message)+')')}
+  }
+  window.tkAccount={google:()=>{$('set').hidden=true;$('n-fr').click();return google()},logout,remove};
   function chooseName(){
     const u=el('input');u.placeholder='Username (a-z, 0-9, _)';u.autocapitalize='none';
     box.append(el('p','Choose your name in the game'),u,btn('Save',async()=>{
@@ -1433,6 +1449,46 @@ function piece(sh,c,x,y,r,ok){
     btn.style.visibility=theirs?'hidden':'';
   },200);
   if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+})();
+</script>
+<style>
+#home .topbar{display:flex;align-items:center;gap:14px;margin-bottom:12px}
+#home .topbar button{position:relative;width:56px;height:56px;padding:0;border-radius:12px;border:3px solid #e8864a;background:#2a5d9e;font-size:1.9rem;color:#fff}
+#home .topbar .star{position:absolute;right:-9px;top:-9px;background:#a08a2a;border-radius:50%;width:24px;height:24px;font:700 .8rem/24px sans-serif}
+#set{position:fixed;inset:0;z-index:56;overflow:auto;background:#3a1410;color:#fff;padding:14px;box-sizing:border-box;text-align:center}
+#set[hidden],body.nochat #chatb{display:none}
+#set h3{background:#e8701f;border-radius:8px;padding:6px}
+#set .row{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#9c4d24;border-radius:12px;padding:10px 12px;margin:8px 0;text-align:left;word-break:break-all}
+#set button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:10px 16px;color:#fff;background:#3fae1f;min-width:96px}
+</style>
+<div id="set" hidden></div>
+<script>
+(()=>{
+  const box=$('set');let note='';
+  const el=(t,text,fn,colour)=>{const e=document.createElement(t);if(text!=null)e.textContent=text;if(fn)e.onclick=fn;if(colour)e.style.background=colour;return e};
+  const row=(label,right)=>{const d=el('div');d.className='row';d.append(el('span',label),typeof right==='string'?el('small',right):right);return d};
+  const off=()=>{try{return !!localStorage.getItem('tk-nochat')}catch(e){return false}};
+  document.body.classList.toggle('nochat',off());
+  const online=fn=>()=>window.tkAccount&&navigator.onLine?fn():alert('Internet is needed.');
+  function render(){
+    const u=window.firebase&&firebase.auth&&firebase.auth().currentUser;
+    let id='';try{id=JSON.parse(localStorage.getItem('tk-player')).id}catch(e){}
+    box.textContent='';
+    box.append(el('button','← Back',()=>{box.hidden=true;note=''}),el('h2','Settings'),el('h3','Account'),
+      u&&!u.isAnonymous?row('Log out',el('button','Log out',online(()=>tkAccount.logout()),'#e89a12')):row('Login with Google',el('button','Login',online(()=>tkAccount.google()),'#2f62c9')),
+      row('Practice mode',el('button','Pass and play',()=>{box.hidden=true;tkLocal(2,false,false)})),
+      el('h3','Game options'),
+      row('Chat messages',el('button',off()?'Off':'On',()=>{try{off()?localStorage.removeItem('tk-nochat'):localStorage.setItem('tk-nochat',1)}catch(e){}document.body.classList.toggle('nochat',off());render()},off()?'#777':null)),
+      el('h3','Info'),
+      row('Help',el('button','View',()=>{note='Throw thayam (1) to bring your first piece out. Take all four pieces home to win. Use Friends to search an ID, add a friend and send a challenge.';render()})),
+      row('Privacy',el('button','View',()=>{note='Online play saves your player ID or name, friends, invitations and game progress in Google Firebase. Google login is handled by Google. There are no ads. Delete Account removes your data.';render()})));
+    if(note)box.append(el('p',note));
+    box.append(row('Delete account',el('button','Delete',()=>{
+        box.textContent='';box.append(el('h2','Delete your account?'),el('p','Your friends, progress and items will be removed for ever. This cannot be undone.'),
+          el('button','Yes, delete',online(()=>tkAccount.remove()),'#c62828'),el('p',''),el('button','No, keep it',render));
+      },'#c62828')),row('Version','1.0'),row('User ID',id));
+  }
+  window.tkSettings=()=>{box.hidden=false;render()};
 })();
 </script>
 </body>
