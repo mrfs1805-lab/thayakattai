@@ -915,8 +915,8 @@ function piece(sh,c,x,y,r,ok){
           g.beginPath();g.roundRect?g.roundRect(-23,-68,46,136,10):g.rect(-23,-68,46,136);g.fillStyle='#543';g.fill();g.shadowColor='#0000';g.clip();
           g.drawImage(m,0,0,n?m.width/4:m.width,m.height,-23,-68,46,136);g.restore()});
         if(tex[n]&&!gl.isContextLost()){
-          gl.bindTexture(3553,tex[n]);draw([[72,76],[122,116]].map(([cx,cy])=>({x:0,z:0,w:50,cx,cy,r:.85,a:0})),192,192,1);
-          const y=document.createElement('canvas');y.width=y.height=192;const h=y.getContext('2d');h.drawImage(cv,0,0);
+          gl.bindTexture(3553,tex[n]);draw([[72,78,0],[120,116,Math.PI]].map(([cx,cy,a])=>({x:0,z:0,w:52,cx,cy,r:.85,a})),192,192,1);
+          const y=document.createElement('canvas');y.width=y.height=192;const h=y.getContext('2d');h.shadowColor='rgba(0,0,0,.45)';h.shadowBlur=8;h.shadowOffsetX=5;h.shadowOffsetY=7;h.drawImage(cv,0,0);
           gl.bindTexture(3553,tex[shown3]||tex[pick]);draw();
           if(h.getImageData(0,0,192,192).data.some((v,i)=>i%4===3&&v>0)){c.src=y.toDataURL();return}
         }
@@ -1393,22 +1393,45 @@ function piece(sh,c,x,y,r,ok){
   function login(){
     box.append(btn('← Back',()=>{view='list';render()}),el('h1','Account'),btn('G  Continue with Google',google,'#2f62c9'),el('p','Everything in your Guest account moves to Google.'));
   }
+  let sentTo=null,accepted=null;
+  const now=()=>firebase.database.ServerValue.TIMESTAMP;
+  const post=(to,re,code='0')=>ref(`invites/${to}/${uid}`).set({code,name,at:now(),re});
+  const drop=from=>ref(`invites/${uid}/${from}`).remove().catch(()=>{});
+  function show(text,buttons){
+    inv.textContent='';inv.hidden=false;
+    inv.style.cssText='top:0;bottom:0;left:0;right:0;border-radius:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;background:#000a';
+    const box=el('div');box.style.cssText='background:#fff5e6;border-radius:16px;padding:18px;text-align:center;width:100%;max-width:320px';
+    box.append(el('div',text));buttons.forEach(([t,fn,c])=>{const k=btn(t,fn,c);k.style.margin='12px 5px 0';box.append(k)});inv.append(box);
+  }
+  const close=()=>{inv.hidden=true;inv.style.cssText=''};
   function challengeFriend(id){
     if(me!==null)return alert('An online game is already running.');
-    window.tkChallenge(2,false);
+    if(!on[id])return show('நண்பர் online-இல் இல்லை',[['OK',close]]);
+    sentTo=id;
+    post(id,'ask').then(()=>show('Challenge அனுப்பப்பட்டது',[['Cancel',()=>{sentTo=null;ref(`invites/${id}/${uid}`).remove();close()},'#777']]))
+      .catch(()=>alert('Could not send the invite'));
+  }
+  function start(id){
+    close();window.tkChallenge(2,false);
     let tries=0;const t=setInterval(()=>{
       const code=($('net').textContent.match(/Room number: (\d{6})/)||[])[1];
-      if(code){clearInterval(t);const r=ref(`invites/${id}/${uid}`);r.onDisconnect().remove();r.set({code,name,at:firebase.database.ServerValue.TIMESTAMP}).catch(()=>alert('Could not send the invite'))}
+      if(code){clearInterval(t);post(id,'go',code).catch(()=>alert('Could not start'))}
       else if(++tries>40)clearInterval(t);
     },500);
   }
   function invites(all){
-    inv.hidden=true;
-    const [from,v]=Object.entries(all).filter(([,v])=>Date.now()+skew-v.at<3e5).pop()||[];
-    if(!from||me!==null)return;
-    const done=()=>ref(`invites/${uid}/${from}`).remove();
-    inv.textContent='';inv.hidden=false;if(navigator.vibrate)navigator.vibrate(200);
-    inv.append(el('div','⚔️ '+nice(v.name)+' is challenging you'),btn('Play',()=>{inv.hidden=true;done();window.tkJoin(v.code)}),btn('Decline',done));
+    const [from,v]=Object.entries(all).filter(([,v])=>Date.now()+skew-v.at<3e5).sort((x,y)=>x[1].at-y[1].at).pop()||[];
+    if(!from){if(!sentTo&&!accepted)close();return}
+    if(me!==null)return;
+    const who=nice(v.name);
+    if(v.re==='go'){drop(from);if(accepted===from){accepted=null;close();window.tkJoin(v.code)}return}
+    if(v.re==='ok'){if(sentTo!==from)return void drop(from);
+      return show(who+' ஏற்றுக்கொண்டார்',[['Play',()=>{sentTo=null;drop(from);start(from)},'#3fae1f'],['Cancel',()=>{sentTo=null;drop(from);close()},'#777']])}
+    if(v.re==='no'){drop(from);if(sentTo===from){sentTo=null;show(who+' நிராகரித்தார்',[['OK',close]])}return}
+    if(navigator.vibrate)navigator.vibrate(200);
+    show('⚔️ '+who+' உங்களை அழைக்கிறார்',[
+      ['Play',()=>{accepted=from;drop(from);post(from,'ok');show(who+' தொடங்கும் வரை காத்திருக்கிறது…',[['Cancel',()=>{accepted=null;close()},'#777']])},'#3fae1f'],
+      ['Reject',()=>{drop(from);post(from,'no');close()},'#8c2f45']]);
   }
   function enter(id,n,isGuest){
     uid=id;name=n;guest=isGuest;if(!isGuest){myName=n;restore(id,n).catch(e=>console.error(e))}
@@ -1532,6 +1555,26 @@ function piece(sh,c,x,y,r,ok){
       },'#c62828')),row('Version','1.0'),row('User ID',id));
   }
   window.tkSettings=()=>{box.hidden=false;render()};
+})();
+</script>
+<style>
+#home .topbar{background:#5e2418;border-radius:12px;border-bottom:5px solid #2f100b;padding:10px;gap:10px}
+#home .topbar button{width:44px;height:44px;font-size:1.4rem;flex:none}
+#home .topbar .star{width:19px;height:19px;font-size:.65rem;line-height:19px}
+#home .wallet{background:#2f100b;color:#fff;border-radius:16px;padding:5px 11px;font-weight:700;white-space:nowrap}
+#home .card{flex-direction:row-reverse;justify-content:space-between;min-height:78px}
+#home .pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-bottom:12px}
+#home .pair .card{margin:0!important;padding:10px;gap:6px;font-size:1rem}
+#home .pair .card b{font-size:1.5rem;min-width:0}
+</style>
+<script>
+(()=>{
+  const bar=document.querySelector('#home .topbar'),cards=[...document.querySelectorAll('#home .card')];
+  if(cards.length>=4){const pair=document.createElement('div');pair.className='pair';cards[2].before(pair);pair.append(cards[2],cards[3]);cards[0].style.marginTop='7vh'}
+  if(!bar)return;
+  const gem=document.createElement('span'),coin=document.createElement('span');
+  gem.className=coin.className='wallet';gem.style.marginLeft='auto';gem.textContent='💎 0';bar.append(gem,coin);
+  const show=()=>{coin.textContent='🪙 '+((window.TKStore&&TKStore.get().coins)??500)};show();setInterval(show,2000);
 })();
 </script>
 </body>
