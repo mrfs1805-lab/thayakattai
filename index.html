@@ -915,7 +915,7 @@ function piece(sh,c,x,y,r,ok){
           g.beginPath();g.roundRect?g.roundRect(-23,-68,46,136,10):g.rect(-23,-68,46,136);g.fillStyle='#543';g.fill();g.shadowColor='#0000';g.clip();
           g.drawImage(m,0,0,n?m.width/4:m.width,m.height,-23,-68,46,136);g.restore()});
         if(tex[n]&&!gl.isContextLost()){
-          gl.bindTexture(3553,tex[n]);draw([[72,78,0],[120,116,Math.PI]].map(([cx,cy,a])=>({x:0,z:0,w:52,cx,cy,r:.85,a})),192,192,1);
+          gl.bindTexture(3553,tex[n]);draw([[74,78,0],[120,114,Math.PI]].map(([cx,cy,a])=>({x:0,z:0,w:52,cx,cy,r:.08,a})),192,192,1);
           const y=document.createElement('canvas');y.width=y.height=192;const h=y.getContext('2d');h.shadowColor='rgba(0,0,0,.45)';h.shadowBlur=8;h.shadowOffsetX=5;h.shadowOffsetY=7;h.drawImage(cv,0,0);
           gl.bindTexture(3553,tex[shown3]||tex[pick]);draw();
           if(h.getImageData(0,0,192,192).data.some((v,i)=>i%4===3&&v>0)){c.src=y.toDataURL();return}
@@ -1121,18 +1121,39 @@ function piece(sh,c,x,y,r,ok){
       });
     });
   }
+  // the room creator can come back too: the game is kept on this phone
+  const HKEY='tk-host';
+  const saveHost=t=>{try{t?localStorage.setItem(HKEY,JSON.stringify(t)):localStorage.removeItem(HKEY)}catch(e){}};
+  const loadHost=()=>{try{const t=JSON.parse(localStorage.getItem(HKEY));return t&&Date.now()-t.at<72e5?t:null}catch(e){return null}};
+  function rehost(){
+    const t=loadHost();if(!t||joining)return;joining=true;net('Reconnecting…');
+    conns.forEach(c=>c.close());conns=[];if(peer)peer.destroy();
+    const p=peer=new Peer(t.id);
+    const retry=setTimeout(()=>{joining=false;rehost()},8000);
+    p.on('open',()=>{
+      clearTimeout(retry);joining=false;hosting=true;queue=Promise.resolve();away.clear();for(const s in links)delete links[s];
+      pairs=t.pairs;begin(0,t.n);G=t.G;ticket={keys:t.keys};serving=p;
+      Object.entries(t.looks).forEach(([s,l])=>{looks[s]=l;if(+s)wear(+s,l)});
+      Object.entries(t.names).forEach(([s,x])=>{if(x&&+s)setName(+s,x)});
+      btn.disabled=t.off;go();render();net('Waiting for the others to return…');
+      p.on('connection',welcome);
+      // the computer takes over a seat only if its player does not come back
+      setTimeout(()=>{if(peer===p)Object.keys(t.keys).forEach(s=>{if(!links[s])away.add(+s)})},30000);
+    });
+  }
   // every message counts as a sign of life
   const heardFrom=listen;listen=c=>{c.on('data',d=>{c.seen=heard=Date.now();if(d.ticket){try{localStorage.removeItem('tk-pend')}catch(e){}ticket={...d.ticket,at:Date.now()};keep(ticket)}});heardFrom(c)};
 
   setInterval(()=>{
     if(me===null)return;
-    if(G.over){keep(null);return}
+    if(G.over){keep(null);if(hosting)saveHost(null);return}
     if(hosting){
-      if(!serving){ // first moments of a game: give each guest a ticket to get back in
-        serving=true;const seats=G.seats.length===2?[2]:[1,2,3];ticket={keys:{}};
+      if(serving!==peer){ // each new game has a new connection // first moments of a game: give each guest a ticket to get back in
+        serving=peer;away.clear();for(const s in links)delete links[s];const seats=G.seats.length===2?[2]:[1,2,3];ticket={keys:{}};
         conns.forEach((c,k)=>{c.seat=seats[k];c.seen=Date.now();links[c.seat]=c;ticket.keys[c.seat]=Math.random().toString(36).slice(2);c.send({ticket:{id:peer.id,key:ticket.keys[c.seat]}})});
         peer.on('connection',welcome);peer.on('disconnected',()=>peer.reconnect());
       }
+      saveHost({id:peer.id,keys:ticket.keys,G,pairs,n:G.seats.length,names,looks,off:btn.disabled,at:Date.now()});
       Object.entries(links).forEach(([s,c])=>{if(Date.now()-c.seen>12000||c.open===false)gone(+s);else c.send({ping:1})});
     }else if(ticket&&!joining){
       if(Date.now()-heard>12000)rejoin();else conns.forEach(c=>c.open&&c.send({ping:1}));
@@ -1143,6 +1164,9 @@ function piece(sh,c,x,y,r,ok){
   if(load()){
     const b=document.createElement('button');b.type='button';b.className='card';b.style.background='#6a3fa0';b.innerHTML='<b>🔄</b><span>Rejoin online game</span>';
     b.onclick=()=>{b.hidden=true;rejoin()};$('h-main').querySelector('h1').after(b);
+  }else if(loadHost()){
+    const b=document.createElement('button');b.type='button';b.className='card';b.style.background='#6a3fa0';b.innerHTML='<b>🔄</b><span>Rejoin online game</span>';
+    b.onclick=()=>{b.hidden=true;rehost()};$('h-main').querySelector('h1').after(b);
   }
 })();
 </script>
@@ -1569,7 +1593,7 @@ function piece(sh,c,x,y,r,ok){
 </style>
 <script>
 (()=>{
-  const bar=document.querySelector('#home .topbar'),cards=[...document.querySelectorAll('#home .card')];
+  const bar=document.querySelector('#home .topbar'),cards=[...document.querySelectorAll('#home .card')].filter(c=>!c.textContent.includes('Rejoin'));
   if(cards.length>=4){const pair=document.createElement('div');pair.className='pair';cards[2].before(pair);pair.append(cards[2],cards[3]);cards[0].style.marginTop='7vh'}
   if(!bar)return;
   const gem=document.createElement('span'),coin=document.createElement('span');
